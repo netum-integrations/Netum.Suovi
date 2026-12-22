@@ -1,4 +1,5 @@
 using System;
+using System.Net.Http;
 using Netum.Suovi.MessageRelay.Definitions;
 
 namespace Netum.Suovi.MessageRelay.Helpers;
@@ -17,6 +18,7 @@ internal static class ErrorHandler
         return new Result
         {
             Success = false,
+            StatusCode = exception is HttpRequestException { StatusCode: { } statusCode } ? (int)statusCode : 0,
             Error = new Error { Message = message, AdditionalInfo = exception },
         };
     }

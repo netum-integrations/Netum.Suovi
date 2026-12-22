@@ -21,7 +21,7 @@ public class Result
     /// <example>{ "content-type": "application/json" }</example>
     public Dictionary<string, string> Headers { get; set; } = [];
 
-    /// <summary>HTTP status code.</summary>
+    /// <summary>HTTP status code, including API failures. Zero when no HTTP response was received.</summary>
     /// <example>200</example>
     public int StatusCode { get; set; }
 

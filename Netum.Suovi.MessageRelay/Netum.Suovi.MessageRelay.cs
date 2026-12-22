@@ -25,14 +25,14 @@ public static class Suovi
     };
 
     /// <summary>
-    /// Calls the Suovi Message Relay API.
+    /// Sends Suomi.fi messages, checks mailboxes and retrieves message statuses through the Suovi Message Relay API.
     /// [Documentation](https://tasks.frends.com/tasks/frends-tasks/Netum-Suovi-MessageRelay)
     /// </summary>
     /// <param name="input">Essential parameters.</param>
     /// <param name="connection">Connection and authentication parameters.</param>
     /// <param name="options">Additional parameters.</param>
     /// <param name="cancellationToken">Cancellation token supplied by Frends.</param>
-    /// <returns>Object { string Body, int StatusCode, Dictionary(string, string) Headers, string ContentType, bool Success, Error Error }.&#10;&#10;Body contains the raw response text on success. Parse it as JSON to read the operation's fields.&#10;&#10;- **GetAccessToken** returns accessToken, tokenType, and expiresIn.&#10;- **Ping** returns status, timestamp, apiKeyId, and organizationId.&#10;- **CheckMailbox** returns receiverIdentity and mailboxEnabled.&#10;- **SendMessage** returns messageId, externalIdentifier, and status (for example, queued).&#10;- **GetMessageStatus** returns the API's message status response in Body.&#10;&#10;If ThrowErrorOnFailure is false, failures return Success = false and Error { string Message, Exception AdditionalInfo }.</returns>
+    /// <returns>Object { string Body, int StatusCode, Dictionary(string, string) Headers, string ContentType, bool Success, Error Error }.&#10;&#10;Body contains the raw response text on success. Parse it as JSON to read the operation's fields.&#10;&#10;- **GetAccessToken** returns accessToken, tokenType, and expiresIn.&#10;- **Ping** returns status, timestamp, apiKeyId, and organizationId.&#10;- **CheckMailbox** returns receiverIdentity and mailboxEnabled.&#10;- **SendMessage** returns messageId, externalIdentifier, and status (for example, queued).&#10;- **GetMessageStatus** returns the status of one message.&#10;- **GetMessageStatusBatch** returns statuses for the last 24 hours, up to 100 message IDs or external identifiers, or a last-modified date range. Choose the criterion in Search By.&#10;- **GetMessage** returns message content or a full thread with optional Base64 attachments.&#10;&#10;If ThrowErrorOnFailure is false, failures return Success = false and Error { string Message, Exception AdditionalInfo }.</returns>
     public static async Task<Result> MessageRelay(
         [PropertyTab] Input input,
         [PropertyTab] Connection connection,
@@ -50,7 +50,7 @@ public static class Suovi
             var body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
-                throw new HttpRequestException($"Suovi API returned status code {(int)response.StatusCode}: {body}");
+                throw new HttpRequestException($"Suovi API returned status code {(int)response.StatusCode}: {body}", null, response.StatusCode);
 
             return new Result
             {
@@ -75,6 +75,7 @@ public static class Suovi
         Validator.ValidateObject(connection, new ValidationContext(connection), true);
         Validator.ValidateObject(input, new ValidationContext(input), true);
         Validator.ValidateObject(options, new ValidationContext(options), true);
+        connection.ValidateAuthentication(input.Operation);
 
         if (input.Operation == Operation.GetAccessToken)
         {
@@ -101,9 +102,35 @@ public static class Suovi
                 Validator.ValidateObject(attachment, new ValidationContext(attachment), true);
         }
 
-        if (input.Operation == Operation.GetMessageStatus &&
+        if (input.Operation is Operation.GetMessageStatus or Operation.GetMessage &&
             !input.MessageId.HasValue && string.IsNullOrWhiteSpace(input.ExternalIdentifier))
             throw new ArgumentException("MessageId or ExternalIdentifier must be provided.");
+
+        if (input.Operation == Operation.GetMessageStatusBatch)
+            ValidateBatchQuery(input);
+    }
+
+    private static void ValidateBatchQuery(Input input)
+    {
+        switch (input.SearchBy)
+        {
+            case BatchSearchBy.Last24Hours:
+                break;
+            case BatchSearchBy.MessageIds:
+                if (input.MessageIds is not { Length: >= 1 and <= 100 })
+                    throw new ArgumentException("MessageIds must contain 1 to 100 entries.");
+                break;
+            case BatchSearchBy.ExternalIdentifiers:
+                if (input.ExternalIdentifiers is not { Length: >= 1 and <= 100 })
+                    throw new ArgumentException("ExternalIdentifiers must contain 1 to 100 entries.");
+                break;
+            case BatchSearchBy.DateRange:
+                if (!input.DateRangeFrom.HasValue || !input.DateRangeTo.HasValue)
+                    throw new ArgumentException("DateRangeFrom and DateRangeTo must be provided together.");
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(input.SearchBy));
+        }
     }
 
     private static void Require(string value, string name)
@@ -150,6 +177,23 @@ public static class Suovi
             Attachments = input.Attachments?.Length > 0 ? input.Attachments : null,
         }, JsonOptions),
         Operation.GetMessageStatus => JsonSerializer.Serialize(new { input.MessageId, input.ExternalIdentifier }, JsonOptions),
+        Operation.GetMessage => JsonSerializer.Serialize(new
+        {
+            input.MessageId,
+            input.ExternalIdentifier,
+            input.Thread,
+            Attachments = input.IncludeAttachments,
+        }, JsonOptions),
+        Operation.GetMessageStatusBatch => JsonSerializer.Serialize(new
+        {
+            MessageId = input.SearchBy == BatchSearchBy.MessageIds ? input.MessageIds : null,
+            ExternalIdentifier = input.SearchBy == BatchSearchBy.ExternalIdentifiers ? input.ExternalIdentifiers : null,
+            DateRangeFrom = input.SearchBy == BatchSearchBy.DateRange ? input.DateRangeFrom : null,
+            DateRangeTo = input.SearchBy == BatchSearchBy.DateRange ? input.DateRangeTo : null,
+            input.Threads,
+            input.SentMessages,
+            input.ReceivedMessages,
+        }, JsonOptions),
         _ => null,
     };
 
@@ -162,6 +206,8 @@ public static class Suovi
         Operation.CheckMailbox => "/message-relay/v1/check-mailbox",
         Operation.SendMessage => "/message-relay/v1/send-message",
         Operation.GetMessageStatus => "/message-relay/v1/message-status",
+        Operation.GetMessageStatusBatch => "/message-relay/v1/message-status-batch",
+        Operation.GetMessage => "/message-relay/v1/get-message",
         _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
     };
 

@@ -10,7 +10,7 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Description>Tasks for the Suovi Message Relay API</Description>
+    <Description>Send Suomi.fi messages, check mailboxes and retrieve individual or batch message statuses through the Suovi Message Relay API.</Description>
     <PackageProjectUrl>https://frends.com/</PackageProjectUrl>
     <Nullable>disable</Nullable>
     <NoWarn>CS1591</NoWarn>

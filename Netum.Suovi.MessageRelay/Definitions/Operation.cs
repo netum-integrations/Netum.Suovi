@@ -17,4 +17,10 @@ public enum Operation
 
     /// <summary>Query message status.</summary>
     GetMessageStatus,
+
+    /// <summary>Query message statuses in a batch.</summary>
+    GetMessageStatusBatch,
+
+    /// <summary>Retrieve a message or its full conversation thread.</summary>
+    GetMessage,
 }
